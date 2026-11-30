@@ -163,6 +163,72 @@ describe('api/client', () => {
       await expect(api.revokeAgent('vc:1')).rejects.toThrow('already revoked');
     });
 
+    it('revokeAgentByDid revokes the agent itself with POST /v1/agents/:did/revoke', async () => {
+      const { api } = await importApi();
+      const origin = window.location.origin;
+      const revoked = { did: 'did:web:h:agents:1', didDeactivated: true, revokedAttestations: ['vc:1'], revokedLinks: [] };
+      fetchMock.mockResolvedValueOnce(jsonResponse(revoked));
+
+      await expect(api.revokeAgentByDid('did:web:h:agents:1')).resolves.toEqual(revoked);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${origin}/v1/agents/did%3Aweb%3Ah%3Aagents%3A1/revoke`,
+        expect.objectContaining({ method: 'POST' }),
+      );
+
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { message: 'Agent not found' } }),
+      } as Response);
+      await expect(api.revokeAgentByDid('did:web:h:agents:2')).rejects.toThrow('Agent not found');
+    });
+
+    it('getAgentRecord reads the custody record with GET /v1/agents/:did/custody', async () => {
+      const { api } = await importApi();
+      const origin = window.location.origin;
+      fetchMock.mockResolvedValueOnce(jsonResponse({ did: 'did:web:h:agents:1', name: 'billing', status: 'active' }));
+
+      await expect(api.getAgentRecord('did:web:h:agents:1')).resolves.toEqual({
+        did: 'did:web:h:agents:1',
+        name: 'billing',
+        status: 'active',
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${origin}/v1/agents/did%3Aweb%3Ah%3Aagents%3A1/custody`,
+        expect.objectContaining({ method: 'GET' }),
+      );
+    });
+
+    it('isDidDeactivated reads GET /v1/dids/:did: 410 is deactivated, any other refusal rejects', async () => {
+      const { api, ApiError } = await importApi();
+      const origin = window.location.origin;
+      fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'did:web:h:agents:1' }));
+      await expect(api.isDidDeactivated('did:web:h:agents:1')).resolves.toBe(false);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${origin}/v1/dids/did%3Aweb%3Ah%3Aagents%3A1`,
+        expect.objectContaining({ method: 'GET' }),
+      );
+
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 410,
+        json: async () => ({ error: { message: 'DID is deactivated' } }),
+      } as Response);
+      await expect(api.isDidDeactivated('did:web:h:agents:1')).resolves.toBe(true);
+
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { message: 'DID not found' } }),
+      } as Response);
+      const refusal = api.isDidDeactivated('did:web:h:agents:2');
+      await expect(refusal).rejects.toBeInstanceOf(ApiError);
+      await expect(refusal).rejects.toMatchObject({ status: 404, message: 'DID not found', name: 'ApiError' });
+
+      fetchMock.mockRejectedValueOnce(new TypeError('network down'));
+      await expect(api.isDidDeactivated('did:web:h:agents:3')).rejects.toThrow('network down');
+    });
+
     it('createAgent creates a self-custody, Helix-hosted agent with POST /v1/agents', async () => {
       const { api } = await importApi();
       const origin = window.location.origin;

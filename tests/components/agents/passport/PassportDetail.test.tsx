@@ -7,16 +7,9 @@ import {
   PassportDetail,
   type PassportDetailProps,
 } from '../../../../src/components/agents/passport/PassportDetail';
-import {
-  LOADING_WALLET,
-  formatDate,
-  shortenId,
-} from '../../../../src/components/agents/wallet/credentialModel';
+import { shortenId } from '../../../../src/components/agents/wallet/credentialModel';
 import {
   AGENT_DID,
-  FUTURE,
-  ISSUER_DID,
-  PAST,
   activeAgent,
   detailOf,
   expiredAgent,
@@ -24,6 +17,7 @@ import {
   readyWallet,
   revokedAgent,
   revokedDetail,
+  revokedPassportAgentOf,
   stubClipboard,
   summaryOf,
 } from '../wallet/fixtures';
@@ -114,86 +108,64 @@ describe('PassportDetail', () => {
   });
 
   describe('the identity page', () => {
-    it("shows who the agent is and what its own credential says", () => {
+    it('shows who the agent is and the scopes of its active base visas', () => {
       renderPassport();
       const identity = identityPage();
 
       expect(within(identity).getByRole('button', { name: 'Copy agent DID' })).toHaveTextContent(AGENT_DID);
       expect(within(identity).getByText('Active').closest('.passport-stamp')).toHaveClass('passport-stamp--page');
-      expect(field('Issuer')).toHaveTextContent(ISSUER_DID);
-      expect(field('Issued')).toHaveTextContent(formatDate(PAST));
-      expect(field('Expires')).toHaveTextContent(formatDate(FUTURE));
-      expect(field('VC ID')).toHaveTextContent(activeAgent.vcId);
-      expect(within(field('Scopes')).getByText('read:orders')).toHaveClass('scope-chip');
+      expect(within(field('Base visas')).getByText('read:orders')).toHaveClass('scope-chip');
+      // There is no identity credential to describe.
+      expect(within(identity).queryByText('VC ID')).not.toBeInTheDocument();
+      expect(within(identity).queryByText('Issuer')).not.toBeInTheDocument();
       expect(within(identity).queryByText('Delegated from')).not.toBeInTheDocument();
       expect(identity.querySelector('.passport-mrz')).toHaveAttribute('aria-hidden', 'true');
       expect(identity.querySelector('svg.passport-avatar')).toHaveAttribute('aria-hidden', 'true');
     });
 
-    it('shows dates as dates, with the relative reading as a tooltip', () => {
-      renderPassport();
-      const expires = within(field('Expires')).getByText(formatDate(FUTURE));
-      expect(expires).toHaveAttribute('datetime', FUTURE);
-      expect(expires).toHaveAttribute('title', expect.stringMatching(/^in \d+ years$/));
-    });
-
-    it('invents no tooltip for a date it cannot read', () => {
-      renderPassport({ agent: { ...billing, credential: { ...billing.credential, issuedAt: 'not a date' } } });
-      const issued = within(field('Issued')).getByText('—');
-      expect(issued).not.toHaveAttribute('title');
-    });
-
-    it('copies the agent DID, the VC ID and the issuer', async () => {
+    it('copies the agent DID', async () => {
       const writeText = stubClipboard();
       renderPassport();
-      const identity = identityPage();
 
-      await userEvent.click(within(identity).getByRole('button', { name: 'Copy agent DID' }));
-      await userEvent.click(within(identity).getByRole('button', { name: 'Copy VC ID' }));
-      await userEvent.click(within(identity).getByRole('button', { name: 'Copy issuer DID' }));
+      await userEvent.click(within(identityPage()).getByRole('button', { name: 'Copy agent DID' }));
 
-      expect(writeText.mock.calls).toEqual([[AGENT_DID], [activeAgent.vcId], [ISSUER_DID]]);
+      expect(writeText.mock.calls).toEqual([[AGENT_DID]]);
     });
 
-    it('says the issuer is still loading, then when its credential was not loaded', () => {
-      const { rerender } = renderPassport({ wallet: LOADING_WALLET });
-      expect(field('Issuer')).toHaveTextContent('Loading…');
-
-      rerender(<PassportDetail agent={billing} wallet={readyWallet([activeAgent], [])} {...callbacks()} />);
-      expect(field('Issuer')).toHaveTextContent('Not loaded');
-    });
-
-    it('stamps an expired agent and says why', () => {
-      renderPassport({
-        agent: passportAgentOf(expiredAgent),
-        wallet: readyWallet([expiredAgent], [detailOf(expiredAgent)]),
-      });
-
-      expect(within(identityPage()).getByText('Expired').closest('.passport-stamp')).toHaveClass(
-        'passport-stamp--expired',
-      );
-      expect(within(identityPage()).getByText('Its credential has expired')).toBeInTheDocument();
-      expect(passport()).toHaveClass('passport-detail--expired');
-    });
-
-    it('stamps a revoked agent, says why, and offers no Revoke', () => {
+    it('keeps an agent whose base visas are revoked active, with none to show', () => {
       renderPassport({
         agent: passportAgentOf(revokedAgent),
         wallet: readyWallet([revokedAgent], [revokedDetail]),
       });
 
+      expect(within(identityPage()).getByText('Active').closest('.passport-stamp')).toHaveClass(
+        'passport-stamp--active',
+      );
+      expect(field('Base visas')).toHaveTextContent('No active base visas');
+    });
+
+    it('stamps a revoked agent, says why, and offers no Revoke agent', () => {
+      renderPassport({
+        agent: revokedPassportAgentOf(activeAgent),
+        onRevokeAgent: vi.fn().mockResolvedValue(undefined),
+      });
+
       expect(within(identityPage()).getByText('Revoked').closest('.passport-stamp')).toHaveClass(
         'passport-stamp--revoked',
       );
-      expect(within(identityPage()).getByText('Its credential was revoked')).toBeInTheDocument();
-      expect(within(identityPage()).getByRole('button', { name: 'Revoke' })).toBeDisabled();
+      expect(within(identityPage()).getByText('DID deactivated')).toBeInTheDocument();
+      expect(
+        within(identityPage()).getByText('It was revoked (Revoke agent): its DID is deactivated'),
+      ).toBeInTheDocument();
+      expect(passport()).toHaveClass('passport-detail--revoked');
+      expect(within(identityPage()).queryByRole('button', { name: 'Revoke agent' })).not.toBeInTheDocument();
     });
 
-    it('says so when its credential carries no scopes', () => {
+    it('says so when its base visas carry no scopes', () => {
       const bare = summaryOf({ scopes: [] });
       renderPassport({ agent: passportAgentOf(bare), wallet: readyWallet([bare], [detailOf(bare)]) });
 
-      expect(field('Scopes')).toHaveTextContent('No scopes');
+      expect(field('Base visas')).toHaveTextContent('No active base visas');
     });
 
     it("names the credential a delegated agent's authority comes from", () => {
@@ -213,35 +185,26 @@ describe('PassportDetail', () => {
     });
   });
 
-  describe('Revoke on the identity page', () => {
-    it("revokes the agent's own credential", async () => {
-      const { onRevoke } = renderPassport();
-
-      await userEvent.click(within(identityPage()).getByRole('button', { name: 'Revoke' }));
-
-      expect(onRevoke).toHaveBeenCalledWith(activeAgent.vcId);
+  describe('Revoke agent on the identity page', () => {
+    it('is offered only when the page can revoke the agent', () => {
+      renderPassport();
+      expect(within(identityPage()).queryByRole('button', { name: 'Revoke agent' })).not.toBeInTheDocument();
     });
 
-    it('is enabled only while the server reports that credential active', () => {
-      renderPassport({
-        agent: passportAgentOf(expiredAgent),
-        wallet: readyWallet([expiredAgent], [detailOf(expiredAgent)]),
-      });
+    it('asks in place, then revokes the agent', async () => {
+      const onRevokeAgent = vi.fn().mockResolvedValue(undefined);
+      const { onRevoke } = renderPassport({ onRevokeAgent });
 
-      expect(within(identityPage()).getByRole('button', { name: 'Revoke' })).toBeDisabled();
-    });
+      await userEvent.click(within(identityPage()).getByRole('button', { name: 'Revoke agent' }));
+      const confirm = within(identityPage()).getByRole('group', { name: 'Confirm revoking the agent' });
+      expect(confirm).toHaveTextContent('Revoke billing-agent?');
+      expect(confirm).toHaveTextContent('This cannot be undone.');
+      expect(onRevokeAgent).not.toHaveBeenCalled();
 
-    it('goes by the status the wallet re-read, ahead of the agent record', () => {
-      const revoked = { ...activeAgent, status: 'revoked' as const };
-      renderPassport({ wallet: readyWallet([revoked], [detailOf(revoked)]) });
+      await userEvent.click(within(confirm).getByRole('button', { name: 'Revoke agent' }));
 
-      expect(within(identityPage()).getByRole('button', { name: 'Revoke' })).toBeDisabled();
-    });
-
-    it('goes by the agent record while the wallet loads', () => {
-      renderPassport({ wallet: LOADING_WALLET });
-
-      expect(within(identityPage()).getByRole('button', { name: 'Revoke' })).toBeEnabled();
+      expect(onRevokeAgent).toHaveBeenCalledTimes(1);
+      expect(onRevoke).not.toHaveBeenCalled();
     });
   });
 

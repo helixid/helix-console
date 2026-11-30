@@ -12,73 +12,123 @@
 // passport: the strip borrows the look of a machine-readable zone, not its
 // format, and carries no state code.
 
-import type { VCStatus, VCSummary } from '../../../api/types';
+import type { VCSummary } from '../../../api/types';
 import { formatDate, shortenId } from '../wallet/credentialModel';
 
+/** A base visa's credential type: one capability attestation per scope. */
+export const BASE_VISA_TYPE = 'CapabilityAttestationCredential';
+
 /**
- * An agent as its passport shows it, worked out from its own credential (the
- * identity VC the Agents page lists one per DID). The operator API has no
- * agent record of its own, so the agent's standing is that credential's.
+ * An agent as its passport shows it. An agent is its DID (the passport), its
+ * base visas and its service visas; there is no identity credential. The
+ * operator API has no agent list of its own, so the Agents page works agents
+ * out from their base visas, one per DID.
  */
 export interface PassportAgent {
   agentDid: string;
   name: string | null;
+  /**
+   * Revoked only once the agent itself was revoked (Revoke agent), which
+   * deactivates its DID. Revoked or expired base visas leave it active, with
+   * fewer scopes or none.
+   */
   status: 'active' | 'revoked';
   /** Why the agent is revoked; null while it is active. */
-  statusReason: 'revoked' | 'expired' | null;
-  /** The agent's own credential, the one its status follows. */
+  statusReason: 'deactivated' | null;
+  /** Its newest active base visa, carrying the scopes of all its active base visas; null when none is active. */
   credential: {
     vcId: string;
-    status: VCStatus;
     scopes: string[];
     issuedAt: string;
     expiresAt: string;
-  };
-  /** The credential this one was delegated from, or null. */
+  } | null;
+  /** The parent of the newest active delegated credential the agent holds, or null. */
   delegatedFromVcId: string | null;
 }
 
-export function toPassportAgent(summary: VCSummary): PassportAgent {
-  return {
-    agentDid: summary.subjectDid,
-    name: summary.agentName ?? null,
-    status: summary.status === 'active' ? 'active' : 'revoked',
-    statusReason: summary.status === 'active' ? null : summary.status,
-    credential: {
-      vcId: summary.vcId,
-      status: summary.status,
-      scopes: summary.scopes,
-      issuedAt: summary.issuedAt,
-      expiresAt: summary.expiresAt,
-    },
-    delegatedFromVcId: summary.parentVcId || null,
-  };
+function timeOf(iso: string): number {
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function newestFirst(summaries: VCSummary[]): VCSummary[] {
+  return [...summaries].sort((a, b) => timeOf(b.issuedAt) - timeOf(a.issuedAt));
 }
 
 /**
- * The stamp on an agent's passport. The API has two agent states, active and
- * revoked; an expired one is a revoked agent whose server-given reason is
- * that its own credential expired.
+ * One agent per DID that holds a base visa, newest base visa first. A list
+ * without types (an older API) counts every credential. The name is any
+ * credential's `agentName`; base visas carry none, so the page looks it up
+ * when it is missing (see withStanding).
  */
-export type PassportStatus = 'active' | 'expired' | 'revoked';
+export function toPassportAgents(summaries: VCSummary[]): PassportAgent[] {
+  const typed = summaries.some((vc) => vc.vcType !== undefined);
+  const all = newestFirst(summaries);
+  const visasByDid = new Map<string, VCSummary[]>();
+  for (const vc of all) {
+    if (typed && vc.vcType !== BASE_VISA_TYPE) continue;
+    visasByDid.set(vc.subjectDid, [...(visasByDid.get(vc.subjectDid) ?? []), vc]);
+  }
+  return [...visasByDid].map(([agentDid, visas]): PassportAgent => {
+    const held = all.filter((vc) => vc.subjectDid === agentDid);
+    const active = visas.filter((vc) => vc.status === 'active');
+    const newest = active[0];
+    return {
+      agentDid,
+      name: held.find((vc) => vc.agentName?.trim())?.agentName ?? null,
+      status: 'active',
+      statusReason: null,
+      credential:
+        newest === undefined
+          ? null
+          : {
+              vcId: newest.vcId,
+              scopes: [...new Set(active.flatMap((vc) => vc.scopes))],
+              issuedAt: newest.issuedAt,
+              expiresAt: newest.expiresAt,
+            },
+      delegatedFromVcId: held.find((vc) => vc.status === 'active' && vc.parentVcId)?.parentVcId ?? null,
+    };
+  });
+}
+
+/** What the page looks up per agent: its custody record's name, and whether its DID is deactivated. */
+export interface AgentStanding {
+  name: string | null;
+  deactivated: boolean;
+}
+
+/** The agent with what was looked up: a name when it had none, and revoked once its DID is deactivated. */
+export function withStanding(agent: PassportAgent, standing: AgentStanding): PassportAgent {
+  return {
+    ...agent,
+    name: agent.name ?? standing.name,
+    ...(standing.deactivated ? { status: 'revoked' as const, statusReason: 'deactivated' as const } : {}),
+  };
+}
+
+/** The stamp on an agent's passport. */
+export type PassportStatus = 'active' | 'revoked';
 
 type StatusReason = NonNullable<PassportAgent['statusReason']>;
 
 export const STAMP_LABELS: Record<PassportStatus, string> = {
   active: 'Active',
-  expired: 'Expired',
   revoked: 'Revoked',
 };
 
-/** Why an agent is not active, in the server's terms. */
+/** Why an agent is not active. */
 export const STATUS_REASONS: Record<StatusReason, string> = {
-  revoked: 'Its credential was revoked',
-  expired: 'Its credential has expired',
+  deactivated: 'It was revoked (Revoke agent): its DID is deactivated',
 };
 
-export function passportStatus(agent: Pick<PassportAgent, 'status' | 'statusReason'>): PassportStatus {
-  if (agent.status === 'active') return 'active';
-  return agent.statusReason === 'expired' ? 'expired' : 'revoked';
+/** Printed under a Revoked stamp. */
+const STAMP_CAPTIONS: Record<StatusReason, string> = {
+  deactivated: 'DID deactivated',
+};
+
+export function passportStatus(agent: Pick<PassportAgent, 'status'>): PassportStatus {
+  return agent.status;
 }
 
 /** The reason an agent is not active, or undefined while it is. */
@@ -90,14 +140,23 @@ export function statusReasonText(
     : undefined;
 }
 
+export function stampCaption(
+  agent: Pick<PassportAgent, 'status' | 'statusReason'>,
+): string | undefined {
+  return agent.status === 'revoked' && agent.statusReason !== null
+    ? STAMP_CAPTIONS[agent.statusReason]
+    : undefined;
+}
+
 /** The agent's name, or its DID cut short when it has none. */
 export function agentDisplayName(agent: Pick<PassportAgent, 'name' | 'agentDid'>): string {
   return agent.name?.trim() || shortenId(agent.agentDid);
 }
 
-/** "Agent billing-agent, Expired, expired Sep 18, 2026". */
+/** "Agent billing-agent, Active, expires Sep 18, 2026"; "…, no active base visas". */
 export function passportAccessibleName(agent: PassportAgent, now: number, locale?: string): string {
   const intro = `Agent ${agentDisplayName(agent)}, ${STAMP_LABELS[passportStatus(agent)]}`;
+  if (agent.credential === null) return `${intro}, no active base visas`;
   const { expiresAt } = agent.credential;
   const until = Date.parse(expiresAt);
   const tense = !Number.isNaN(until) && until <= now ? 'expired' : 'expires';
@@ -139,16 +198,16 @@ function mrzDate(iso: string | undefined): string {
 
 /**
  * Two lines in the style of a machine-readable zone: the name on the first,
- * the DID, the credential and its expiry on the second. Decorative and cut to
- * length, so it is never the only place a value appears.
+ * the DID, its newest active base visa and that visa's expiry on the second.
+ * Decorative and cut to length, so it is never the only place a value appears.
  */
-export function mrzLines(agent: PassportAgent): [string, string] {
+export function mrzLines(agent: Pick<PassportAgent, 'name' | 'agentDid' | 'credential'>): [string, string] {
   const name = mrzField(agent.name ?? '') || 'UNNAMED';
   const did = mrzField(lastSegment(agent.agentDid)).slice(0, 20);
-  const vc = mrzField(lastSegment(agent.credential.vcId)).slice(0, 12);
+  const vc = agent.credential ? mrzField(lastSegment(agent.credential.vcId)).slice(0, 12) : '';
   return [
     fit(`AP${FILLER}HELIXID${FILLER}${FILLER}${name}`),
-    fit(`${did}${FILLER}${vc}${FILLER}${mrzDate(agent.credential.expiresAt)}`),
+    fit(`${did}${FILLER}${vc}${FILLER}${mrzDate(agent.credential?.expiresAt)}`),
   ];
 }
 

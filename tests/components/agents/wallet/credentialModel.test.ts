@@ -46,11 +46,26 @@ describe('resolveCredentialType', () => {
     });
     expect(resolveCredentialType(['VerifiableCredential', 'DelegationGrantCredential'])).toMatchObject({
       kind: 'grant',
-      label: 'Delegation Grant',
+      label: 'Service visa',
     });
     expect(resolveCredentialType(['HelixUserCredential'])).toMatchObject({
       kind: 'user',
       label: 'User Identity',
+    });
+  });
+
+  it('shows a capability attestation as a base visa, and a delegation link as a service visa', () => {
+    expect(resolveCredentialType(['VerifiableCredential', 'CapabilityAttestationCredential'])).toMatchObject({
+      kind: 'agent',
+      label: 'Base visa',
+    });
+    expect(resolveCredentialType(['VerifiableCredential', 'DelegationCredential'])).toMatchObject({
+      kind: 'grant',
+      label: 'Service visa',
+    });
+    // There is no identity credential: an old one gets a plain card, like any unknown type.
+    expect(resolveCredentialType(['VerifiableCredential', 'AgentIdentityCredential'])).toMatchObject({
+      kind: 'generic',
     });
   });
 
@@ -434,7 +449,7 @@ describe('filtering', () => {
   });
 
   it('filters by type label', () => {
-    expect(ids(filterCredentials(wallet, { ...NO_FILTERS, type: 'Delegation Grant' }))).toEqual([
+    expect(ids(filterCredentials(wallet, { ...NO_FILTERS, type: 'Service visa' }))).toEqual([
       grant.vcId,
     ]);
   });
@@ -448,12 +463,12 @@ describe('filtering', () => {
 
   it('combines filters', () => {
     expect(
-      filterCredentials(wallet, { status: 'active', type: 'Delegation Grant', query: '' }),
+      filterCredentials(wallet, { status: 'active', type: 'Service visa', query: '' }),
     ).toEqual([]);
   });
 
   it('offers only the types of credentials whose VC is loaded', () => {
-    expect(typeOptions(wallet)).toEqual(['Agent Authorization', 'Delegation Grant']);
+    expect(typeOptions(wallet)).toEqual(['Agent Authorization', 'Service visa']);
     expect(typeOptions(buildWallet([unloaded], {}, NOW))).toEqual([]);
   });
 });
@@ -498,6 +513,12 @@ describe('presentation helpers', () => {
     expect(credentialAccessibleName(toWalletCredential(summary, detailOf(summary), NOW), 'en-US')).toMatch(
       /^Agent Authorization credential, Expired, valid until Sep (17|18|19), 2026$/,
     );
+    const visa = toWalletCredential(
+      summary,
+      detailOf(summary, { type: ['VerifiableCredential', 'CapabilityAttestationCredential'] }),
+      NOW,
+    );
+    expect(credentialAccessibleName(visa, 'en-US')).toMatch(/^Base visa, Expired, valid until /);
     // No "Credential credential" when the label already says it.
     expect(credentialAccessibleName(toWalletCredential(summary, undefined, NOW), 'en-US')).toMatch(
       /^Credential, Expired, valid until /,

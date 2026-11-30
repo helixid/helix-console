@@ -7,9 +7,11 @@
 import { getApiConfig } from '../runtimeConfig';
 import type {
   AgentOnboarding,
+  AgentRecord,
   AuditFilters,
   AuditLogPage,
   EnrollmentTokenInput,
+  RevokedAgent,
   VcFilters,
   VCSummary,
   VCResponse,
@@ -46,6 +48,17 @@ let authHeaderStrategy: AuthHeaderStrategy = {
     if (adminApiKey) headers.set('x-admin-api-key', adminApiKey);
   },
 };
+
+/** A refused request: the server's message, and its HTTP status. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
 
 export function setAuthHeaderStrategy(strategy: AuthHeaderStrategy): void {
   authHeaderStrategy = strategy;
@@ -87,7 +100,7 @@ async function requestJson<T>(
     } catch {
       // Ignore non-JSON error payloads.
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
 
   if (response.status === 204) {
@@ -108,8 +121,33 @@ export const api = {
       : requestJson<VCSummary[]>('/v1/vcs'),
   getAgent: async (vcId: string): Promise<VCResponse> =>
     requestJson<VCResponse>(`/v1/vcs/${encodeURIComponent(vcId)}`),
+  /** Revokes one credential (a VC by its id), not the agent: see revokeAgentByDid for that. */
   revokeAgent: async (vcId: string): Promise<{ vcId: string; revoked: true; revokedAt: string }> =>
     requestJson(`/v1/vcs/${encodeURIComponent(vcId)}/revoke`, { method: 'POST' }),
+  /**
+   * Revokes the agent itself: every base visa it holds and every visa it
+   * passed on (with every one below them); Helix stops serving its DID
+   * document and card. Cannot be undone. Only for an agent created here
+   * (one with a custody record); any other answers 404.
+   */
+  revokeAgentByDid: async (agentDid: string): Promise<RevokedAgent> =>
+    requestJson<RevokedAgent>(`/v1/agents/${encodeURIComponent(agentDid)}/revoke`, { method: 'POST' }),
+  /** The agent's custody record, which names it. Only for an agent created here; any other answers 404. */
+  getAgentRecord: async (agentDid: string): Promise<AgentRecord> =>
+    requestJson<AgentRecord>(`/v1/agents/${encodeURIComponent(agentDid)}/custody`),
+  /**
+   * Whether the DID is deactivated, as Revoke agent leaves it: GET
+   * /v1/dids/:did answers 410 then. Rejects on any other refusal.
+   */
+  isDidDeactivated: async (did: string): Promise<boolean> => {
+    try {
+      await requestJson(`/v1/dids/${encodeURIComponent(did)}`);
+      return false;
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 410) return true;
+      throw err;
+    }
+  },
   /**
    * Creates a self-custody agent (KYA-OS story F-3): POST /v1/agents with
    * keyCustody self and a Helix-hosted did:web. helixid holds no agent keys;

@@ -73,7 +73,7 @@ describe('CredentialWallet', () => {
       renderWallet(readyWallet());
 
       const names = cardNames();
-      expect(names[0]).toMatch(/^Delegation Grant credential, Active/);
+      expect(names[0]).toMatch(/^Service visa, Active/);
       expect(names[1]).toMatch(/^Agent Authorization credential, Active/);
       expect(names[2]).toMatch(/^Agent Authorization credential, Expired/);
       expect(names[3]).toMatch(/^Agent Authorization credential, Revoked/);
@@ -267,12 +267,12 @@ describe('CredentialWallet', () => {
       const type = screen.getByLabelText('Filter by type');
       expect(within(type).getAllByRole('option').map((option) => option.textContent)).toEqual([
         'All types',
-        'Delegation Grant',
+        'Service visa',
         'Agent Authorization',
       ]);
 
-      await userEvent.selectOptions(type, 'Delegation Grant');
-      expect(cardNames()).toEqual([expect.stringMatching(/^Delegation Grant credential/)]);
+      await userEvent.selectOptions(type, 'Service visa');
+      expect(cardNames()).toEqual([expect.stringMatching(/^Service visa/)]);
 
       await userEvent.selectOptions(type, 'All types');
       expect(cardNames()).toHaveLength(4);
@@ -287,11 +287,11 @@ describe('CredentialWallet', () => {
 
       await userEvent.clear(search);
       await userEvent.type(search, 'book:flights');
-      expect(cardNames()).toEqual([expect.stringMatching(/^Delegation Grant/)]);
+      expect(cardNames()).toEqual([expect.stringMatching(/^Service visa/)]);
 
       await userEvent.clear(search);
       await userEvent.type(search, 'travel.example');
-      expect(cardNames()).toEqual([expect.stringMatching(/^Delegation Grant/)]);
+      expect(cardNames()).toEqual([expect.stringMatching(/^Service visa/)]);
     });
 
     it('says when nothing matches and clears the filters in one step', async () => {
@@ -311,7 +311,7 @@ describe('CredentialWallet', () => {
 
     it('drops a type filter whose type is no longer in the wallet', async () => {
       const { rerender } = renderWallet(readyWallet());
-      await userEvent.selectOptions(screen.getByLabelText('Filter by type'), 'Delegation Grant');
+      await userEvent.selectOptions(screen.getByLabelText('Filter by type'), 'Service visa');
       expect(screen.getAllByRole('listitem')).toHaveLength(1);
 
       // The wallet re-loads without the grant: the stale filter must not hide everything.
@@ -417,11 +417,11 @@ describe('CredentialWallet', () => {
 
     it('opens and closes entirely from the keyboard', async () => {
       renderWallet(readyWallet());
-      const card = openButton(/^Delegation Grant credential/);
+      const card = openButton(/^Service visa/);
       card.focus();
 
       await userEvent.keyboard('{Enter}');
-      expect(screen.getByRole('dialog', { name: 'Delegation Grant' })).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Service visa' })).toBeInTheDocument();
 
       await userEvent.keyboard('{Escape}');
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -467,7 +467,7 @@ describe('CredentialWallet', () => {
 
     it('closes the detail if its credential is no longer in the wallet', async () => {
       const { rerender } = renderWallet(readyWallet());
-      await userEvent.click(openButton(/^Delegation Grant credential/));
+      await userEvent.click(openButton(/^Service visa/));
       expect(screen.getByRole('dialog')).toBeInTheDocument();
 
       rerender(

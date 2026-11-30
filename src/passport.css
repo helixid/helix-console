@@ -681,6 +681,23 @@
   color: var(--ink-muted);
 }
 
+/* Revoke agent asks in place before it revokes. */
+.revoke-agent__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+}
+
+.revoke-agent__confirm p {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 12.5px;
+}
+
 /* The visa pages: ruled, and holding the wallet exactly as the old panel
    did. The .agent-detail class keeps the wallet's own scoped rules; only
    that panel's spacing and entrance are undone here. */

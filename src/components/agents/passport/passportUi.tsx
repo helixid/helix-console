@@ -9,7 +9,7 @@
 // machine-readable strip.
 
 import { useMemo, type ComponentType } from 'react';
-import { BanIcon, CheckIcon, ClockIcon } from '../../layout/icons';
+import { BanIcon, CheckIcon } from '../../layout/icons';
 import {
   IDENTICON_SIZE,
   STAMP_LABELS,
@@ -19,7 +19,6 @@ import {
 
 const STAMP_ICONS: Record<PassportStatus, ComponentType> = {
   active: CheckIcon,
-  expired: ClockIcon,
   revoked: BanIcon,
 };
 
