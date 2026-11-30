@@ -28,7 +28,10 @@ export interface VcFilters {
 export interface VCSummary {
   vcId: string;
   subjectDid: string;
-  /** AgentIdentityCredential, CapabilityAttestationCredential, DelegationCredential, … (story F-1). */
+  /**
+   * The credential's own type: CapabilityAttestationCredential (a base visa,
+   * one per scope), DelegationCredential, DelegationGrantCredential, …
+   */
   vcType?: string;
   agentName?: string;
   scopes: string[];
@@ -72,6 +75,24 @@ export interface AgentOnboarding {
   status: string;
   enrollmentToken: string;
   enrollmentExpiresAt?: string;
+}
+
+/** GET /v1/agents/:did/custody: the agent's custody record. Only the fields the console reads. */
+export interface AgentRecord {
+  did: string;
+  /** The name the agent was created with. */
+  name: string | null;
+  status: string;
+}
+
+/** POST /v1/agents/:did/revoke: what revoking the agent did. */
+export interface RevokedAgent extends AgentRecord {
+  /** The base visas revoked. */
+  revokedAttestations: string[];
+  /** The visas the agent passed on, revoked with every one below them. */
+  revokedLinks: string[];
+  /** Whether Helix stopped serving its DID document and card, and signs nothing more for it. */
+  didDeactivated: boolean;
 }
 
 export interface AuditFilters {

@@ -57,7 +57,7 @@ describe('CredentialCard', () => {
 
     const consent = renderCard(grant, grantDetail);
     expect(consent.card).toHaveClass('cred-card--grant');
-    expect(screen.getByRole('button', { name: /^Delegation Grant credential/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Service visa/ })).toBeInTheDocument();
   });
 
   it('falls back to a generic card for a type it does not know', () => {

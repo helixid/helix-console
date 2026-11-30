@@ -10,9 +10,9 @@ import {
   AGENT_DID,
   FUTURE,
   activeAgent,
-  expiredAgent,
   passportAgentOf,
   revokedAgent,
+  revokedPassportAgentOf,
   stubClipboard,
   summaryOf,
 } from '../wallet/fixtures';
@@ -39,24 +39,32 @@ describe('PassportCard', () => {
 
   it.each([
     ['active', 'Active', active],
-    ['expired', 'Expired', passportAgentOf(expiredAgent)],
-    ['revoked', 'Revoked', passportAgentOf(revokedAgent)],
+    ['revoked', 'Revoked', revokedPassportAgentOf(activeAgent)],
   ] as const)('stamps an %s agent with a glyph and the word %s', (status, word, agent) => {
     const { card } = renderCard(agent);
 
     const ink = within(card).getByText(word);
     expect(ink.querySelector('svg')).toBeInTheDocument();
     expect(ink.closest('.passport-stamp')).toHaveClass(`passport-stamp--${status}`);
-    // The cover steps back with it: desaturated once expired, muted once revoked.
+    // The cover steps back with it: muted once revoked.
     expect(card).toHaveClass(`passport-card--${status}`);
   });
 
-  it('adds no caption to a revocation or an expiry', () => {
-    for (const summary of [revokedAgent, expiredAgent]) {
-      const { card, unmount } = renderCard(passportAgentOf(summary));
-      expect(card.querySelector('.passport-stamp__caption')).not.toBeInTheDocument();
-      unmount();
-    }
+  it('captions a revoked agent DID deactivated, and an active one not at all', () => {
+    const { card, unmount } = renderCard(revokedPassportAgentOf(activeAgent));
+    expect(card.querySelector('.passport-stamp__caption')).toHaveTextContent('DID deactivated');
+    unmount();
+
+    expect(renderCard(active).card.querySelector('.passport-stamp__caption')).not.toBeInTheDocument();
+  });
+
+  it('keeps an agent whose base visas are revoked active, with no active base visas', () => {
+    const { card } = renderCard(passportAgentOf(revokedAgent));
+
+    expect(within(card).getByText('Active').closest('.passport-stamp')).toHaveClass('passport-stamp--active');
+    expect(within(card).getByRole('group', { name: 'Base visas' })).toHaveTextContent('No active base visas');
+    expect(within(card).getByText('Expires').parentElement).toHaveTextContent('Expires—');
+    expect(screen.getByRole('button', { name: 'Agent billing-agent, Active, no active base visas' })).toBeInTheDocument();
   });
 
   it('shows up to three scopes, then +N naming the rest', () => {
@@ -75,16 +83,16 @@ describe('PassportCard', () => {
     unmount();
 
     expect(
-      within(renderCard(passportAgentOf(summaryOf({ scopes: [] }))).card).getByText('No scopes'),
+      within(renderCard(passportAgentOf(summaryOf({ scopes: [] }))).card).getByText('No active base visas'),
     ).toBeInTheDocument();
   });
 
-  it('shows when its own credential expires, or a dash when it has no expiry', () => {
+  it('shows when its newest active base visa expires, or a dash when it has no expiry', () => {
     const { card, unmount } = renderCard(active);
     expect(within(card).getByText(formatDate(FUTURE))).toHaveAttribute('datetime', FUTURE);
     unmount();
 
-    const undated = renderCard({ ...active, credential: { ...active.credential, expiresAt: '' } }).card;
+    const undated = renderCard({ ...active, credential: { ...active.credential!, expiresAt: '' } }).card;
     expect(within(undated).getByText('Expires').parentElement).toHaveTextContent('Expires—');
   });
 

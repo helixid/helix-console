@@ -4,13 +4,18 @@
 // You may obtain a copy of the License at
 //    http://www.apache.org/licenses/LICENSE-2.0
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
-import type { VCResponse, VCSummary } from '../api/types';
+import type { VcFilters, VCResponse } from '../api/types';
 import { PassportDetail } from '../components/agents/passport/PassportDetail';
 import { PassportGrid } from '../components/agents/passport/PassportGrid';
-import { toPassportAgent, type PassportAgent } from '../components/agents/passport/passportModel';
+import {
+  agentDisplayName,
+  toPassportAgents,
+  withStanding,
+  type PassportAgent,
+} from '../components/agents/passport/passportModel';
 import {
   LOADING_WALLET,
   eagerDetailIds,
@@ -19,20 +24,28 @@ import {
 import { ActivityIcon, BotIcon, KeyIcon, ShieldIcon } from '../components/layout/icons';
 
 /**
- * One row per agent: its identity credential (story F-1), which names it and
- * whose revocation also revokes its attestations. The API returns newest
- * first, so a reissued identity wins. Lists without types (older APIs) keep
- * one row per DID.
+ * The agents, one per DID that holds a base visa, newest first. Base visas
+ * carry no name, so an agent without one is named from its custody record;
+ * and an agent is revoked only once its DID is deactivated (Revoke agent),
+ * never because its base visas were revoked. A lookup that fails leaves the
+ * agent unnamed or active rather than failing the list.
  */
-function latestPerDid(vcs: VCSummary[]): VCSummary[] {
-  const seen = new Set<string>();
-  const typed = vcs.some((vc) => vc.vcType !== undefined);
-  return vcs.filter((vc) => {
-    if (typed && vc.vcType !== 'AgentIdentityCredential') return false;
-    if (seen.has(vc.subjectDid)) return false;
-    seen.add(vc.subjectDid);
-    return true;
-  });
+async function loadAgentList(filters: VcFilters | undefined): Promise<PassportAgent[]> {
+  const agents = toPassportAgents(await api.listAgents(filters));
+  return Promise.all(
+    agents.map(async (agent) => {
+      const [name, deactivated] = await Promise.all([
+        agent.name !== null
+          ? agent.name
+          : api.getAgentRecord(agent.agentDid).then(
+              (record) => record.name,
+              () => null,
+            ),
+        api.isDidDeactivated(agent.agentDid).catch(() => false),
+      ]);
+      return withStanding(agent, { name, deactivated });
+    }),
+  );
 }
 
 /**
@@ -67,7 +80,7 @@ export function AgentsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const subjectDidFilter = searchParams.get('subjectDid');
 
-  const [summaries, setSummaries] = useState<VCSummary[]>([]);
+  const [agents, setAgents] = useState<PassportAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<PassportAgent | null>(null);
@@ -83,16 +96,11 @@ export function AgentsPage() {
   // The card that opened the passport, so closing it hands focus back there.
   const opener = useRef<HTMLElement | null>(null);
 
-  const agents = useMemo(() => summaries.map(toPassportAgent), [summaries]);
-
   const loadAgents = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const result = await api.listAgents(
-        subjectDidFilter ? { subjectDid: subjectDidFilter } : undefined,
-      );
-      setSummaries(latestPerDid(result));
+      setAgents(await loadAgentList(subjectDidFilter ? { subjectDid: subjectDidFilter } : undefined));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load agents');
     } finally {
@@ -107,14 +115,11 @@ export function AgentsPage() {
   /** Re-reads the list after a change made in the passport, without the loading flash. */
   const refreshAgents = useCallback(async () => {
     try {
-      const next = latestPerDid(
-        await api.listAgents(subjectDidFilter ? { subjectDid: subjectDidFilter } : undefined),
-      );
-      setSummaries(next);
+      const next = await loadAgentList(subjectDidFilter ? { subjectDid: subjectDidFilter } : undefined);
+      setAgents(next);
       setSelected((current) => {
         if (current === null) return current;
-        const match = next.find((vc) => vc.subjectDid === current.agentDid);
-        return match === undefined ? current : toPassportAgent(match);
+        return next.find((agent) => agent.agentDid === current.agentDid) ?? current;
       });
     } catch {
       // The grid keeps what it had; Refresh is still there.
@@ -198,7 +203,7 @@ export function AgentsPage() {
 
   // Revocation is confirmed-then-shown: the status flips only after the API
   // succeeds and the wallet is re-fetched (dev spec §5.1). The grid is
-  // re-read too, since revoking the agent's own credential revokes the agent.
+  // re-read too, since revoking a base visa takes its scope off the agent.
   const handleRevoke = useCallback(
     async (agent: PassportAgent, vcId: string, loadedVcIds: string[]) => {
       try {
@@ -211,6 +216,23 @@ export function AgentsPage() {
       }
     },
     [loadWallet, refreshAgents],
+  );
+
+  /**
+   * Revokes the agent itself. Rejects when the revocation fails, so the
+   * confirmation can say why. Once it succeeded, the wallet and the grid (and
+   * with it the passport) are re-read; a failed re-read keeps what is shown.
+   */
+  const handleRevokeAgent = useCallback(
+    async (agent: PassportAgent) => {
+      await api.revokeAgentByDid(agent.agentDid);
+      await Promise.all([
+        loadWallet(agent, Object.keys(wallet.details)).catch(() => undefined),
+        refreshAgents(),
+      ]);
+      setToast(`Revoked agent ${agentDisplayName(agent)}`);
+    },
+    [loadWallet, refreshAgents, wallet.details],
   );
 
   const activeCount = agents.filter((a) => a.status === 'active').length;
@@ -233,7 +255,7 @@ export function AgentsPage() {
         <div>
           <h1>Agents</h1>
           <p className="page-subtitle">
-            Browse every agent&apos;s identity, scopes, status and delegation lineage.
+            Browse every agent&apos;s DID, base visas, status and delegation lineage.
           </p>
         </div>
         <button type="button" onClick={() => void loadAgents()}>
@@ -259,7 +281,7 @@ export function AgentsPage() {
             <span className="stat-icon">
               <ShieldIcon />
             </span>
-            <span className="stat-hint">↗ own credential valid</span>
+            <span className="stat-hint">↗ not revoked</span>
           </div>
           <div>
             <div className="stat-value">{activeCount}</div>
@@ -271,7 +293,7 @@ export function AgentsPage() {
             <span className="stat-icon">
               <KeyIcon />
             </span>
-            <span className="stat-hint">↘ revoked or expired</span>
+            <span className="stat-hint">↘ by Revoke agent</span>
           </div>
           <div>
             <div className="stat-value">{revokedCount}</div>
@@ -321,6 +343,7 @@ export function AgentsPage() {
           onRetry={() => handleSelect(selected)}
           onLoadDetails={(vcIds) => void loadDetails(vcIds)}
           onRevoke={(vcId) => handleRevoke(selected, vcId, Object.keys(wallet.details))}
+          onRevokeAgent={() => handleRevokeAgent(selected)}
           onClose={() => {
             generation.current += 1;
             setSelected(null);

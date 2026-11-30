@@ -124,12 +124,12 @@ const BASE_TYPE = 'VerifiableCredential';
 
 // A Map, not an object literal: type names come from the payload, and a
 // plain-object lookup would happily resolve 'constructor' or 'toString'.
+// A capability attestation is shown as a base visa, a grant or delegation link as a service visa.
 const KNOWN_TYPES = new Map<string, { kind: CredentialKind; label: string }>([
-  ['AgentIdentityCredential', { kind: 'agent', label: 'Agent Identity' }],
   ['HelixAgentCredential', { kind: 'agent', label: 'Agent Authorization' }],
-  ['CapabilityAttestationCredential', { kind: 'grant', label: 'Capability Attestation' }],
-  ['DelegationCredential', { kind: 'grant', label: 'Delegation' }],
-  ['DelegationGrantCredential', { kind: 'grant', label: 'Delegation Grant' }],
+  ['CapabilityAttestationCredential', { kind: 'agent', label: 'Base visa' }],
+  ['DelegationCredential', { kind: 'grant', label: 'Service visa' }],
+  ['DelegationGrantCredential', { kind: 'grant', label: 'Service visa' }],
   ['HelixUserCredential', { kind: 'user', label: 'User Identity' }],
 ]);
 
@@ -407,9 +407,9 @@ export function formatRelative(iso: string | undefined, now: number, locale?: st
   return formatter.format(Math.round(delta / 1000), 'second');
 }
 
-/** "Agent Authorization credential, Expired, valid until Sep 18, 2026". */
+/** "Agent Authorization credential, Expired, valid until Sep 18, 2026"; "Base visa, Active, …". */
 export function credentialAccessibleName(credential: WalletCredential, locale?: string): string {
-  const noun = /credential$/i.test(credential.typeLabel)
+  const noun = /(credential|visa)$/i.test(credential.typeLabel)
     ? credential.typeLabel
     : `${credential.typeLabel} credential`;
   return `${noun}, ${STATUS_LABELS[credential.status]}, valid until ${formatDate(

@@ -7,7 +7,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { AgentsPage } from '../../src/pages/AgentsPage';
 import { api } from '../../src/api/client';
 import type { VcFilters, VCResponse, VCSummary } from '../../src/api/types';
-import { EAGER_DETAIL_LIMIT } from '../../src/components/agents/wallet/credentialModel';
+import { BASE_VISA_TYPE } from '../../src/components/agents/passport/passportModel';
+import { EAGER_DETAIL_LIMIT, shortenId } from '../../src/components/agents/wallet/credentialModel';
 import {
   AGENT_DID,
   activeAgent,
@@ -25,6 +26,9 @@ vi.mock('../../src/api/client', () => ({
     listAgents: vi.fn(),
     getAgent: vi.fn(),
     revokeAgent: vi.fn(),
+    revokeAgentByDid: vi.fn(),
+    getAgentRecord: vi.fn(),
+    isDidDeactivated: vi.fn(),
   },
 }));
 
@@ -33,6 +37,9 @@ vi.mock('../../src/api/client', () => ({
 const listAgents = vi.mocked(api.listAgents);
 const getAgent = vi.mocked(api.getAgent);
 const revokeAgent = vi.mocked(api.revokeAgent);
+const revokeAgentByDid = vi.mocked(api.revokeAgentByDid);
+const getAgentRecord = vi.mocked(api.getAgentRecord);
+const isDidDeactivated = vi.mocked(api.isDidDeactivated);
 
 const billing: VCSummary = {
   vcId: 'vc:helix:billing',
@@ -103,7 +110,7 @@ async function openPanel(agentName: string): Promise<HTMLElement> {
   return panel;
 }
 
-/** The passport's facing pages, the wallet. The identity page prints the agent's VC ID too. */
+/** The passport's facing pages, the wallet. */
 function walletOf(panel: HTMLElement): HTMLElement {
   return within(panel).getByRole('region', { name: 'Credentials' });
 }
@@ -150,6 +157,8 @@ describe('AgentsPage', () => {
     localStorage.clear();
     listAgents.mockImplementation(async (filters) => byDid([billing, delegated], filters));
     getAgent.mockImplementation(async (vcId) => detailFor(vcId === delegated.vcId ? delegated : billing));
+    getAgentRecord.mockRejectedValue(new Error('Agent not found'));
+    isDidDeactivated.mockResolvedValue(false);
   });
 
   it('loads the list, opens the passport, and revokes non-optimistically', async () => {
@@ -231,6 +240,8 @@ describe('AgentsPage', () => {
     listAgents.mockImplementation(async (filters) =>
       byDid([billing, delegated, { ...revokedAgent, agentName: 'old-agent' }], filters),
     );
+    // Revoke agent deactivated old-agent's DID.
+    isDidDeactivated.mockImplementation(async (did) => did === revokedAgent.subjectDid);
     renderPage();
 
     await screen.findByText('billing-agent');
@@ -242,27 +253,51 @@ describe('AgentsPage', () => {
     expect(tile('Delegated')).toHaveTextContent('1');
   });
 
-  it('lists one passport per agent from its identity credential when the API types its credentials (story F-1)', async () => {
-    const identity: VCSummary = { ...billing, vcId: 'vc:identity', vcType: 'AgentIdentityCredential', scopes: [] };
-    // Newest first: a reissued identity wins over the one it replaced.
-    const reissued: VCSummary = { ...identity, vcId: 'vc:identity-2', issuedAt: '2026-06-05T00:00:00.000Z' };
+  it('lists one passport per agent from its base visas, named from its record', async () => {
     const { agentName: _name, ...unnamed } = billing;
-    const attestation: VCSummary = {
+    const read: VCSummary = { ...unnamed, vcId: 'vc:visa-read', vcType: BASE_VISA_TYPE };
+    const write: VCSummary = {
       ...unnamed,
-      vcId: 'vc:attestation',
-      vcType: 'CapabilityAttestationCredential',
+      vcId: 'vc:visa-write',
+      vcType: BASE_VISA_TYPE,
+      scopes: ['write:orders'],
       issuedAt: '2026-06-03T00:00:00.000Z',
     };
+    const gone: VCSummary = { ...unnamed, vcId: 'vc:visa-pay', vcType: BASE_VISA_TYPE, scopes: ['pay:card'], status: 'revoked' };
     const hop: VCSummary = { ...unnamed, vcId: 'vc:hop', vcType: 'DelegationCredential', issuedAt: '2026-06-04T00:00:00.000Z' };
-    listAgents.mockImplementation(async (filters) => byDid([reissued, hop, attestation, identity], filters));
+    listAgents.mockImplementation(async (filters) => byDid([hop, write, gone, read], filters));
+    getAgentRecord.mockResolvedValue({ did: billing.subjectDid, name: 'billing-agent', status: 'active' });
     renderPage();
 
+    // The base visas carry no name: it comes from the agent's custody record.
     expect(await screen.findByText('billing-agent')).toBeInTheDocument();
+    expect(getAgentRecord).toHaveBeenCalledWith(billing.subjectDid);
+    expect(isDidDeactivated).toHaveBeenCalledWith(billing.subjectDid);
     expect(covers()).toHaveLength(1);
+    // Its scopes are those of its active base visas; a revoked one leaves it active.
+    const cover = coverOf('billing-agent');
+    expect(within(cover).getByText('write:orders')).toBeInTheDocument();
+    expect(within(cover).getByText('read:orders')).toBeInTheDocument();
+    expect(within(cover).queryByText('pay:card')).not.toBeInTheDocument();
+    expect(within(cover).getByText('Active')).toBeInTheDocument();
+  });
 
-    // The passport is the reissued identity's.
-    const panel = await openPanel('billing-agent');
-    expect(within(identityOf(panel)).getByText('vc:identity-2')).toBeInTheDocument();
+  it('names an agent by its DID when it has no name anywhere, and keeps it active when its DID cannot be checked', async () => {
+    const { agentName: _name, ...unnamed } = billing;
+    listAgents.mockImplementation(async (filters) => byDid([unnamed], filters));
+    isDidDeactivated.mockRejectedValue(new Error('resolver down'));
+    renderPage();
+
+    const short = shortenId(billing.subjectDid);
+    expect(await coverButton(short)).toBeInTheDocument();
+    expect(within(coverOf(short)).getByText('Active')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not look up the name of an agent a credential already names', async () => {
+    renderPage();
+    await screen.findByText('billing-agent');
+    expect(getAgentRecord).not.toHaveBeenCalled();
   });
 
   it('keeps one passport per DID for a list without types', async () => {
@@ -348,7 +383,7 @@ describe('AgentsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load agents');
   });
 
-  it('re-reads the agents after a revocation, so a revoked agent is stamped revoked', async () => {
+  it('re-reads the agents after a base visa is revoked: the agent stays active, without that scope', async () => {
     revocableBilling();
     revokeAgent.mockResolvedValue({ vcId: billing.vcId, revoked: true, revokedAt: '2026-07-04T00:00:00.000Z' });
     renderPage();
@@ -358,10 +393,12 @@ describe('AgentsPage', () => {
     await userEvent.click(within(detail).getByRole('button', { name: 'Revoke' }));
 
     await waitFor(() => expect(listAgents).toHaveBeenLastCalledWith(undefined));
-    expect(await within(coverOf('billing-agent')).findByText('Revoked')).toBeInTheDocument();
-    expect(within(coverOf('billing-agent')).queryByText('Active')).not.toBeInTheDocument();
+    expect(await within(coverOf('billing-agent')).findByText('No active base visas')).toBeInTheDocument();
+    expect(within(coverOf('billing-agent')).getByText('Active')).toBeInTheDocument();
     // The open passport follows the re-read agent.
-    expect(await within(identityOf(panel)).findByText('Its credential was revoked')).toBeInTheDocument();
+    expect(
+      within(identityOf(panel)).getByText('Base visas', { selector: 'dt' }).nextElementSibling,
+    ).toHaveTextContent('No active base visas');
   });
 
   it('keeps the open passport when the re-read list no longer has its agent', async () => {
@@ -372,7 +409,7 @@ describe('AgentsPage', () => {
       filters?.subjectDid === undefined ? [delegated] : byDid([billing], filters),
     );
 
-    await userEvent.click(within(identityOf(panel)).getByRole('button', { name: 'Revoke' }));
+    await userEvent.click(within(await openCredential(panel, billing.vcId)).getByRole('button', { name: 'Revoke' }));
 
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Agent billing-agent,/ })).not.toBeInTheDocument());
     expect(screen.getByRole('dialog', { name: 'billing-agent' })).toBeInTheDocument();
@@ -389,17 +426,18 @@ describe('AgentsPage', () => {
       listAgents.mock.calls.length > calls + 1 ? reread.promise : Promise.resolve(byDid([billing], filters)),
     );
 
-    await userEvent.click(within(identityOf(panel)).getByRole('button', { name: 'Revoke' }));
+    await userEvent.click(within(await openCredential(panel, billing.vcId)).getByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(listAgents.mock.calls.length).toBe(calls + 2));
     expect(listAgents.mock.calls.slice(calls)).toEqual([
       [{ subjectDid: billing.subjectDid }],
       [{ subjectDid: billing.subjectDid }],
     ]);
 
+    await userEvent.keyboard('{Escape}');
     await userEvent.click(within(panel).getByRole('button', { name: 'Close passport' }));
     reread.resolve([{ ...billing, status: 'revoked' }]);
 
-    expect(await within(coverOf('billing-agent')).findByText('Revoked')).toBeInTheDocument();
+    expect(await within(coverOf('billing-agent')).findByText('No active base visas')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -423,20 +461,86 @@ describe('AgentsPage', () => {
   });
 
   describe('passport', () => {
-    it("revokes the agent's own credential from its identity page, non-optimistically", async () => {
-      revocableBilling();
-      revokeAgent.mockResolvedValue({ vcId: billing.vcId, revoked: true, revokedAt: '2026-07-04T00:00:00.000Z' });
+    it('revokes the agent from its identity page, after asking, and stamps it revoked', async () => {
+      revokeAgentByDid.mockImplementation(async (did) => {
+        isDidDeactivated.mockImplementation(async (checked) => checked === did);
+        return {
+          did,
+          name: 'billing-agent',
+          status: 'active',
+          revokedAttestations: [billing.vcId],
+          revokedLinks: [],
+          didDeactivated: true,
+        };
+      });
       renderPage();
       const panel = await openPanel('billing-agent');
       const identity = identityOf(panel);
+      getAgent.mockClear();
 
-      await userEvent.click(within(identity).getByRole('button', { name: 'Revoke' }));
+      await userEvent.click(within(identity).getByRole('button', { name: 'Revoke agent' }));
+      const confirm = within(identity).getByRole('group', { name: 'Confirm revoking the agent' });
+      expect(confirm).toHaveTextContent('This cannot be undone.');
+      expect(revokeAgentByDid).not.toHaveBeenCalled();
+      await userEvent.click(within(confirm).getByRole('button', { name: 'Revoke agent' }));
 
-      expect(revokeAgent).toHaveBeenCalledWith(billing.vcId);
-      expect(await within(panel).findByRole('status')).toHaveTextContent(`Revoked ${billing.vcId}`);
-      // The wallet was re-read: the credential shows revoked, and Revoke stands down.
-      expect(within(walletOf(panel)).getByText('Revoked', BADGE)).toBeInTheDocument();
-      expect(within(identity).getByRole('button', { name: 'Revoke' })).toBeDisabled();
+      expect(revokeAgentByDid).toHaveBeenCalledWith(billing.subjectDid);
+      expect(revokeAgent).not.toHaveBeenCalled();
+      expect(await within(panel).findByRole('status')).toHaveTextContent('Revoked agent billing-agent');
+      // The wallet and the grid were re-read; once its DID is deactivated the button is gone.
+      expect(getAgent).toHaveBeenCalledWith(billing.vcId);
+      expect(within(identity).getByText('It was revoked (Revoke agent): its DID is deactivated')).toBeInTheDocument();
+      expect(identity.querySelector('.passport-identity__revoke')).not.toBeInTheDocument();
+      expect(within(coverOf('billing-agent')).getByText('Revoked')).toBeInTheDocument();
+      expect(within(coverOf('delegated-agent')).getByText('Active')).toBeInTheDocument();
+    });
+
+    it('says in place why the agent could not be revoked, and changes nothing', async () => {
+      revokeAgentByDid.mockRejectedValue(new Error('Agent not found'));
+      renderPage();
+      const panel = await openPanel('billing-agent');
+      const identity = identityOf(panel);
+      const calls = listAgents.mock.calls.length;
+
+      await userEvent.click(within(identity).getByRole('button', { name: 'Revoke agent' }));
+      await userEvent.click(
+        within(within(identity).getByRole('group', { name: 'Confirm revoking the agent' })).getByRole('button', {
+          name: 'Revoke agent',
+        }),
+      );
+
+      expect(await within(identity).findByRole('alert')).toHaveTextContent('Agent not found');
+      expect(listAgents.mock.calls.length).toBe(calls);
+      expect(within(coverOf('billing-agent')).getByText('Active')).toBeInTheDocument();
+    });
+
+    it('still reports the agent revoked when the wallet cannot be re-read afterwards', async () => {
+      revokeAgentByDid.mockResolvedValue({
+        did: billing.subjectDid,
+        name: 'billing-agent',
+        status: 'active',
+        revokedAttestations: [],
+        revokedLinks: [],
+        didDeactivated: true,
+      });
+      renderPage();
+      const panel = await openPanel('billing-agent');
+      const identity = identityOf(panel);
+      listAgents.mockImplementation(async (filters) => {
+        if (filters?.subjectDid !== undefined) throw new Error('wallet unreachable');
+        return [billing, delegated];
+      });
+
+      await userEvent.click(within(identity).getByRole('button', { name: 'Revoke agent' }));
+      await userEvent.click(
+        within(within(identity).getByRole('group', { name: 'Confirm revoking the agent' })).getByRole('button', {
+          name: 'Revoke agent',
+        }),
+      );
+
+      expect(await within(panel).findByRole('status')).toHaveTextContent('Revoked agent billing-agent');
+      expect(within(identity).queryByRole('alert')).not.toBeInTheDocument();
+      expect(within(walletOf(panel)).getByText(billing.vcId)).toBeInTheDocument();
     });
 
     it('hands focus back to the cover when the passport closes on Escape', async () => {
@@ -465,8 +569,10 @@ describe('AgentsPage', () => {
       renderPage();
       const panel = await openPanel('billing-agent');
 
-      await userEvent.click(within(identityOf(panel)).getByRole('button', { name: 'Revoke' }));
+      await userEvent.click(within(await openCredential(panel, billing.vcId)).getByRole('button', { name: 'Revoke' }));
       expect(await within(panel).findByRole('status')).toHaveTextContent('nope');
+
+      await userEvent.keyboard('{Escape}');
 
       await userEvent.click(within(panel).getByRole('button', { name: 'Close passport' }));
       expect(screen.getByRole('status')).toHaveTextContent('nope');
@@ -514,8 +620,7 @@ describe('AgentsPage', () => {
     const DETAILS = [grantDetail, detailOf(activeAgent), detailOf(expiredAgent), revokedDetail];
 
     beforeEach(() => {
-      // The wallet lists all four credentials; the grid lists the agent
-      // once, described by its own credential rather than by the newer grant.
+      // The wallet lists all four credentials; the grid lists the agent once.
       listAgents.mockImplementation(async (filters) =>
         filters?.subjectDid === AGENT_DID ? WALLET : [activeAgent],
       );
@@ -536,7 +641,7 @@ describe('AgentsPage', () => {
       expect(getAgent.mock.calls.map(([vcId]) => vcId).sort()).toEqual(
         WALLET.map((summary) => summary.vcId).sort(),
       );
-      expect(within(panel).getByRole('button', { name: /^Delegation Grant credential, Active/ })).toBeInTheDocument();
+      expect(within(panel).getByRole('button', { name: /^Service visa, Active/ })).toBeInTheDocument();
       expect(within(panel).getByRole('button', { name: /^Agent Authorization credential, Revoked/ })).toBeInTheDocument();
     });
 
@@ -550,7 +655,6 @@ describe('AgentsPage', () => {
       await userEvent.click(await screen.findByText('billing-agent'));
       const panel = await screen.findByRole('dialog', { name: 'billing-agent' });
       expect(within(panel).getByText('Loading credentials…')).toBeInTheDocument();
-      expect(within(identityOf(panel)).getByText('Loading…')).toBeInTheDocument();
 
       list.resolve(WALLET);
       expect(await within(walletOf(panel)).findAllByRole('listitem')).toHaveLength(4);
@@ -666,7 +770,6 @@ describe('AgentsPage', () => {
       await userEvent.click(await screen.findByText('billing-agent'));
       const panel = await screen.findByRole('dialog', { name: 'billing-agent' });
       expect(await within(panel).findByRole('alert')).toHaveTextContent('Failed to load agent detail');
-      expect(within(identityOf(panel)).getByText('Not loaded')).toBeInTheDocument();
     });
   });
 

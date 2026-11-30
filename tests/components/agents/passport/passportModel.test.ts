@@ -1,6 +1,8 @@
 // Copyright 2026 DgVerse LLP
 import { describe, it, expect } from 'vitest';
+import type { VCSummary } from '../../../../src/api/types';
 import {
+  BASE_VISA_TYPE,
   IDENTICON_SIZE,
   MRZ_LINE_LENGTH,
   agentDisplayName,
@@ -9,8 +11,10 @@ import {
   mrzLines,
   passportAccessibleName,
   passportStatus,
+  stampCaption,
   statusReasonText,
-  toPassportAgent,
+  toPassportAgents,
+  withStanding,
   type PassportAgent,
 } from '../../../../src/components/agents/passport/passportModel';
 import { formatDate, shortenId } from '../../../../src/components/agents/wallet/credentialModel';
@@ -21,76 +25,121 @@ import {
   activeAgent,
   expiredAgent,
   passportAgentOf,
-  revokedAgent,
+  revokedPassportAgentOf,
   summaryOf,
 } from '../wallet/fixtures';
 
 const NOW = Date.parse('2026-10-01T00:00:00.000Z');
 
 const active = passportAgentOf(activeAgent);
-const expired = passportAgentOf(expiredAgent);
-const revoked = passportAgentOf(revokedAgent);
+const revoked = revokedPassportAgentOf(activeAgent);
 
-describe('toPassportAgent', () => {
-  it('describes an active agent by its own credential', () => {
-    expect(toPassportAgent(activeAgent)).toEqual({
-      agentDid: AGENT_DID,
-      name: 'billing-agent',
-      status: 'active',
-      statusReason: null,
-      credential: {
-        vcId: activeAgent.vcId,
+/** A base visa for one scope, the way the API lists it: typed, and with no name. */
+function visa(overrides: Partial<VCSummary> = {}): VCSummary {
+  const { agentName: _name, ...unnamed } = summaryOf({ vcType: BASE_VISA_TYPE, ...overrides });
+  return unnamed;
+}
+
+describe('toPassportAgents', () => {
+  it('describes an agent by its active base visas', () => {
+    expect(toPassportAgents([activeAgent])).toEqual([
+      {
+        agentDid: AGENT_DID,
+        name: 'billing-agent',
         status: 'active',
-        scopes: ['read:orders'],
-        issuedAt: PAST,
-        expiresAt: FUTURE,
+        statusReason: null,
+        credential: { vcId: activeAgent.vcId, scopes: ['read:orders'], issuedAt: PAST, expiresAt: FUTURE },
+        delegatedFromVcId: null,
       },
-      delegatedFromVcId: null,
+    ]);
+  });
+
+  it('lists one agent per DID from its base visas, newest first, with the scopes of the active ones', () => {
+    const older = visa({ vcId: 'vc:a1', scopes: ['read:orders'], issuedAt: '2026-01-01T00:00:00.000Z' });
+    const newer = visa({ vcId: 'vc:a2', scopes: ['write:orders'], issuedAt: '2026-02-01T00:00:00.000Z' });
+    const same = visa({ vcId: 'vc:a3', scopes: ['read:orders'], issuedAt: '2026-01-15T00:00:00.000Z' });
+    const gone = visa({ vcId: 'vc:a4', scopes: ['pay:card'], status: 'revoked', issuedAt: '2026-03-01T00:00:00.000Z' });
+    const other = visa({ vcId: 'vc:b1', subjectDid: 'did:web:example.test:agents:other', issuedAt: '2026-04-01T00:00:00.000Z' });
+    // Not base visas: a link the agent holds, and an old credential that named it.
+    const hop = summaryOf({ vcId: 'vc:hop', vcType: 'DelegationCredential', parentVcId: 'vc:parent', issuedAt: '2026-05-01T00:00:00.000Z' });
+    const named = summaryOf({ vcId: 'vc:old', vcType: 'HelixAgentCredential', status: 'expired' });
+
+    const agents = toPassportAgents([older, hop, newer, other, named, gone, same]);
+
+    expect(agents.map((agent) => agent.agentDid)).toEqual(['did:web:example.test:agents:other', AGENT_DID]);
+    const billing = agents[1]!;
+    expect(billing.name).toBe('billing-agent');
+    expect(billing.status).toBe('active');
+    expect(billing.credential).toEqual({
+      vcId: 'vc:a2',
+      scopes: ['write:orders', 'read:orders'],
+      issuedAt: newer.issuedAt,
+      expiresAt: FUTURE,
     });
+    expect(billing.delegatedFromVcId).toBe('vc:parent');
+    expect(agents[0]!.name).toBeNull();
   });
 
-  it('marks an agent whose credential was revoked as revoked, for that reason', () => {
-    const agent = toPassportAgent(revokedAgent);
-    expect(agent.status).toBe('revoked');
-    expect(agent.statusReason).toBe('revoked');
-    expect(agent.credential.status).toBe('revoked');
+  it('keeps an agent whose base visas are all revoked or expired active, with none to show', () => {
+    const [agent] = toPassportAgents([visa({ status: 'revoked' }), visa({ vcId: 'vc:x', status: 'expired' })]);
+    expect(agent!.status).toBe('active');
+    expect(agent!.statusReason).toBeNull();
+    expect(agent!.credential).toBeNull();
   });
 
-  it('marks an agent whose credential expired as revoked, because it expired', () => {
-    const agent = toPassportAgent(expiredAgent);
-    expect(agent.status).toBe('revoked');
-    expect(agent.statusReason).toBe('expired');
-    expect(agent.credential.status).toBe('expired');
+  it('lists no agent for a DID that holds no base visa', () => {
+    expect(toPassportAgents([summaryOf({ vcType: 'DelegationCredential' })])).toEqual([]);
   });
 
-  it('carries the parent credential of a delegated agent, and a null name for an unnamed one', () => {
-    const { agentName: _name, ...unnamed } = summaryOf({ parentVcId: 'vc:helix:parent' });
-    const agent = toPassportAgent(unnamed);
-    expect(agent.delegatedFromVcId).toBe('vc:helix:parent');
-    expect(agent.name).toBeNull();
+  it('counts every credential in a list without types, one agent per DID', () => {
+    const agents = toPassportAgents([activeAgent, expiredAgent]);
+    expect(agents).toHaveLength(1);
+    expect(agents[0]!.credential?.vcId).toBe(activeAgent.vcId);
+  });
+
+  it('orders credentials with an unreadable date last', () => {
+    const undated = visa({ vcId: 'vc:undated', issuedAt: 'not a date' });
+    const dated = visa({ vcId: 'vc:dated' });
+    expect(toPassportAgents([undated, dated])[0]!.credential?.vcId).toBe('vc:dated');
+  });
+});
+
+describe('withStanding', () => {
+  it('names an unnamed agent from its record, and keeps a name it already has', () => {
+    const unnamed: PassportAgent = { ...active, name: null };
+    expect(withStanding(unnamed, { name: 'from-record', deactivated: false }).name).toBe('from-record');
+    expect(withStanding(active, { name: 'from-record', deactivated: false }).name).toBe('billing-agent');
+    expect(withStanding(unnamed, { name: null, deactivated: false }).name).toBeNull();
+  });
+
+  it('revokes the agent only once its DID is deactivated', () => {
+    expect(withStanding(active, { name: null, deactivated: false })).toEqual(active);
+    expect(withStanding(active, { name: null, deactivated: true })).toEqual({
+      ...active,
+      status: 'revoked',
+      statusReason: 'deactivated',
+    });
   });
 });
 
 describe('passportStatus', () => {
-  it.each([
-    ['an active agent', 'active', active],
-    ['an agent whose own credential expired', 'expired', expired],
-    ['an agent whose own credential was revoked', 'revoked', revoked],
-  ] as const)('stamps %s %s', (_, stamp, agent) => {
-    expect(passportStatus(agent)).toBe(stamp);
-  });
-
-  it('stamps a revoked agent that came with no reason as revoked', () => {
-    expect(passportStatus({ status: 'revoked', statusReason: null })).toBe('revoked');
+  it('stamps an agent active until it is revoked', () => {
+    expect(passportStatus(active)).toBe('active');
+    expect(passportStatus(revoked)).toBe('revoked');
   });
 });
 
 describe('reasons', () => {
-  it('explains every way an agent stops being active, and nothing while it is', () => {
-    expect(statusReasonText(expired)).toBe('Its credential has expired');
-    expect(statusReasonText(revoked)).toBe('Its credential was revoked');
+  it('explains a revoked agent, and nothing while it is active', () => {
+    expect(statusReasonText(revoked)).toBe('It was revoked (Revoke agent): its DID is deactivated');
     expect(statusReasonText(active)).toBeUndefined();
     expect(statusReasonText({ status: 'revoked', statusReason: null })).toBeUndefined();
+  });
+
+  it('captions the stamp of a revoked agent', () => {
+    expect(stampCaption(revoked)).toBe('DID deactivated');
+    expect(stampCaption(active)).toBeUndefined();
+    expect(stampCaption({ status: 'revoked', statusReason: null })).toBeUndefined();
   });
 });
 
@@ -105,16 +154,23 @@ describe('names', () => {
     expect(passportAccessibleName(active, NOW, 'en-US')).toBe(
       `Agent billing-agent, Active, expires ${formatDate(FUTURE, 'en-US')}`,
     );
-    expect(passportAccessibleName(expired, NOW, 'en-US')).toBe(
-      `Agent billing-agent, Expired, expired ${formatDate(PAST, 'en-US')}`,
+    const lapsing: PassportAgent = { ...active, credential: { ...active.credential!, expiresAt: PAST } };
+    expect(passportAccessibleName(lapsing, NOW, 'en-US')).toBe(
+      `Agent billing-agent, Active, expired ${formatDate(PAST, 'en-US')}`,
     );
     expect(passportAccessibleName(revoked, NOW, 'en-US')).toBe(
       `Agent billing-agent, Revoked, expires ${formatDate(FUTURE, 'en-US')}`,
     );
   });
 
+  it('says so when the agent has no active base visas', () => {
+    expect(passportAccessibleName({ ...active, credential: null }, NOW)).toBe(
+      'Agent billing-agent, Active, no active base visas',
+    );
+  });
+
   it('does not call an unreadable expiry past', () => {
-    const unreadable: PassportAgent = { ...active, credential: { ...active.credential, expiresAt: 'soon' } };
+    const unreadable: PassportAgent = { ...active, credential: { ...active.credential!, expiresAt: 'soon' } };
     expect(passportAccessibleName(unreadable, NOW)).toBe('Agent billing-agent, Active, expires —');
   });
 });
@@ -123,7 +179,7 @@ describe('mrzLines', () => {
   it('draws two 44-character lines of capitals, digits and fillers', () => {
     const odd: PassportAgent = { ...active, name: 'Café — Bot ✈ 2' };
     const unnamed: PassportAgent = { ...active, name: null };
-    for (const agent of [active, expired, unnamed, odd]) {
+    for (const agent of [active, revoked, unnamed, odd, { ...active, credential: null }]) {
       const lines = mrzLines(agent);
       expect(lines).toHaveLength(2);
       for (const line of lines) {
@@ -146,7 +202,7 @@ describe('mrzLines', () => {
     const agent: PassportAgent = {
       ...active,
       name: null,
-      credential: { ...active.credential, vcId: 'vc:helix:abc', expiresAt: 'not a date' },
+      credential: { ...active.credential!, vcId: 'vc:helix:abc', expiresAt: 'not a date' },
     };
     const [first, second] = mrzLines(agent);
     expect(first).toBe('AP<HELIXID<<UNNAMED'.padEnd(MRZ_LINE_LENGTH, '<'));

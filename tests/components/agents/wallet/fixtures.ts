@@ -4,7 +4,7 @@
 // here is, or resembles, a real credential.
 import type { VCResponse, VCStatus, VCSummary } from '../../../../src/api/types';
 import {
-  toPassportAgent,
+  toPassportAgents,
   type PassportAgent,
 } from '../../../../src/components/agents/passport/passportModel';
 import type { WalletState } from '../../../../src/components/agents/wallet/credentialModel';
@@ -95,7 +95,7 @@ export function manySummaries(count: number, status: VCStatus = 'expired'): VCSu
   );
 }
 
-// A small, varied wallet: the agent's own credential, a consent grant from a
+// A small, varied wallet: a current credential, a consent grant from a
 // service, and two past credentials.
 
 export const activeAgent = summaryOf();
@@ -162,9 +162,14 @@ export function readyWallet(
   };
 }
 
-/** An agent as its passport shows it, built from its own credential. */
-export function passportAgentOf(own: VCSummary, overrides: Partial<PassportAgent> = {}): PassportAgent {
-  return { ...toPassportAgent(own), ...overrides };
+/** An agent as its passport shows it, built from one of its base visas. */
+export function passportAgentOf(visa: VCSummary, overrides: Partial<PassportAgent> = {}): PassportAgent {
+  return { ...toPassportAgents([visa])[0]!, ...overrides };
+}
+
+/** The same agent once Revoke agent deactivated its DID. */
+export function revokedPassportAgentOf(visa: VCSummary): PassportAgent {
+  return passportAgentOf(visa, { status: 'revoked', statusReason: 'deactivated' });
 }
 
 /** Installs a clipboard the component can write to; returns the spy. */

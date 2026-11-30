@@ -22,6 +22,7 @@ import {
   mrzLines,
   passportAccessibleName,
   passportStatus,
+  stampCaption,
   type PassportAgent,
 } from './passportModel';
 import { AgentAvatar, MrzStrip, PassportStamp } from './passportUi';
@@ -36,9 +37,10 @@ export interface PassportCardProps {
 
 export function PassportCard({ agent, now, onOpen }: PassportCardProps) {
   const status = passportStatus(agent);
-  const scopes = agent.credential.scopes;
+  // The scopes of the agent's active base visas.
+  const scopes = agent.credential?.scopes ?? [];
   const { visible, hidden } = splitScopes(scopes);
-  const { expiresAt } = agent.credential;
+  const expiresAt = agent.credential?.expiresAt;
 
   return (
     <article className={`passport-card passport-card--${status}`} data-theme="dark">
@@ -69,10 +71,10 @@ export function PassportCard({ agent, now, onOpen }: PassportCardProps) {
         </div>
       </div>
 
-      <PassportStamp status={status} />
+      <PassportStamp status={status} caption={stampCaption(agent)} />
 
-      <div className="passport-card__scopes">
-        {visible.length === 0 && <span className="passport-card__none">No scopes</span>}
+      <div className="passport-card__scopes" role="group" aria-label="Base visas">
+        {visible.length === 0 && <span className="passport-card__none">No active base visas</span>}
         {visible.map((scope) => (
           <span key={scope} className="scope-chip">
             {scope}

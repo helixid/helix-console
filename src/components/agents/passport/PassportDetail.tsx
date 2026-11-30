@@ -4,8 +4,9 @@
 // You may obtain a copy of the License at
 //    http://www.apache.org/licenses/LICENSE-2.0
 //
-// An agent's passport, opened: the identity page on the left and, on the
-// facing pages, its credentials — the wallet, unchanged. Once the
+// An agent's passport, opened: the identity page on the left (the agent's
+// DID, its active base visas, Revoke agent) and, on the facing pages, its
+// credentials — the wallet, unchanged. Once the
 // screen is too narrow for a spread, the pages stack, identity first.
 //
 // A modal dialog rendered into <body>, so no ancestor's transform or
@@ -20,34 +21,22 @@
 // it (see CredentialWallet). The opening leaf is the wallet's sibling, never
 // its ancestor.
 
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import helixMark from '../../../assets/helix-mark.svg';
-import { RevokeButton } from '../RevokeButton';
 import { CredentialWallet } from '../wallet/CredentialWallet';
-import {
-  formatDate,
-  formatRelative,
-  toWalletCredential,
-  type WalletState,
-} from '../wallet/credentialModel';
+import type { WalletState } from '../wallet/credentialModel';
 import { CopyButton } from '../wallet/walletUi';
 import {
   agentDisplayName,
   mrzLines,
   passportStatus,
+  stampCaption,
   statusReasonText,
   type PassportAgent,
 } from './passportModel';
 import { AgentAvatar, MrzStrip, PassportStamp } from './passportUi';
+import { RevokeAgentControl } from './RevokeAgentControl';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]';
 
@@ -72,7 +61,14 @@ export interface PassportDetailProps {
   returnFocusRef?: RefObject<HTMLElement | null>;
   onRetry: () => void;
   onLoadDetails: (vcIds: string[]) => void;
+  /** Revokes one credential in the wallet (a base visa, say); never the agent. */
   onRevoke: (vcId: string) => Promise<void>;
+  /**
+   * Revokes the agent itself (its base visas, what it passed on, and its DID
+   * document and card); rejects with the reason. Without it, or once its DID
+   * is deactivated, there is no "Revoke agent" button.
+   */
+  onRevokeAgent?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -93,25 +89,6 @@ function Field({
   );
 }
 
-function DateValue({ iso, now }: { iso: string | undefined; now: number }) {
-  if (iso === undefined) return '—';
-  const relative = formatRelative(iso, now);
-  return (
-    <time dateTime={iso} title={relative === '' ? undefined : relative}>
-      {formatDate(iso)}
-    </time>
-  );
-}
-
-function Copyable({ value, label }: { value: string; label: string }) {
-  return (
-    <span className="passport-copyable">
-      <code>{value}</code>
-      <CopyButton className="unstyled" value={value} label={label} />
-    </span>
-  );
-}
-
 export function PassportDetail({
   agent,
   wallet,
@@ -120,6 +97,7 @@ export function PassportDetail({
   onRetry,
   onLoadDetails,
   onRevoke,
+  onRevokeAgent,
   onClose,
 }: PassportDetailProps) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -129,22 +107,7 @@ export function PassportDetail({
   const [still] = useState(prefersReducedMotion);
   const status = passportStatus(agent);
   const reason = statusReasonText(agent);
-  const own = agent.credential;
-
-  // The agent's own credential as the wallet holds it. Only the full VC
-  // names its issuer, and Revoke keys off the server status the wallet
-  // re-reads after a revocation, as the drawer's Revoke does.
-  const { now, ownCredential } = useMemo(() => {
-    const at = Date.now();
-    const summary = wallet.summaries.find((item) => item.vcId === own.vcId);
-    return {
-      now: at,
-      ownCredential:
-        summary === undefined
-          ? undefined
-          : toWalletCredential(summary, wallet.details[summary.vcId], at),
-    };
-  }, [own, wallet]);
+  const scopes = agent.credential?.scopes ?? [];
 
   // Focus starts on Close and goes back to the card on the way out.
   useEffect(() => {
@@ -190,13 +153,6 @@ export function PassportDetail({
     const node = dialog.current!;
     if (isTopmost(node) && !node.contains(document.activeElement)) node.focus();
   });
-
-  const issuer: ReactNode =
-    ownCredential?.issuer === undefined ? (
-      <span className="passport-muted">{wallet.phase === 'loading' ? 'Loading…' : 'Not loaded'}</span>
-    ) : (
-      <Copyable value={ownCredential.issuer} label="Copy issuer DID" />
-    );
 
   return createPortal(
     <div
@@ -246,27 +202,15 @@ export function PassportDetail({
             </div>
 
             <div className="passport-identity__standing">
-              <PassportStamp status={status} size="page" />
+              <PassportStamp status={status} caption={stampCaption(agent)} size="page" />
               {reason !== undefined && <p className="passport-identity__reason">{reason}</p>}
             </div>
 
             <dl className="passport-identity__fields">
-              <Field label="Issuer" wide>
-                {issuer}
-              </Field>
-              <Field label="Issued">
-                <DateValue iso={own.issuedAt} now={now} />
-              </Field>
-              <Field label="Expires">
-                <DateValue iso={own.expiresAt} now={now} />
-              </Field>
-              <Field label="VC ID" wide>
-                <Copyable value={own.vcId} label="Copy VC ID" />
-              </Field>
-              <Field label="Scopes" wide>
-                {own.scopes.length === 0
-                  ? 'No scopes'
-                  : own.scopes.map((scope) => (
+              <Field label="Base visas" wide>
+                {scopes.length === 0
+                  ? 'No active base visas'
+                  : scopes.map((scope) => (
                       <span key={scope} className="scope-chip">
                         {scope}
                       </span>
@@ -279,13 +223,9 @@ export function PassportDetail({
               )}
             </dl>
 
-            <div className="passport-identity__revoke">
-              <RevokeButton
-                onRevoke={() => onRevoke(own.vcId)}
-                disabled={(ownCredential?.serverStatus ?? own.status) !== 'active'}
-              />
-              <span className="field-help">Revokes this agent&rsquo;s own credential.</span>
-            </div>
+            {onRevokeAgent !== undefined && agent.statusReason !== 'deactivated' && (
+              <RevokeAgentControl agentName={agentDisplayName(agent)} onRevoke={onRevokeAgent} />
+            )}
 
             <MrzStrip lines={mrzLines(agent)} />
           </section>
