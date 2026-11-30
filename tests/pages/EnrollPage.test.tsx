@@ -60,7 +60,8 @@ describe('EnrollPage', () => {
     expect(within(region).getByLabelText('helix init command')).toHaveTextContent(
       `npx @helixid/cli init --token enroll:abc123 --out ./helix-agent --api-url ${window.location.origin}`,
     );
-    expect(within(region).getByLabelText('Python helix init command')).toHaveTextContent('helix-custody init --token enroll:abc123');
+    expect(within(region).getByLabelText('Python helix init command')).toHaveTextContent('helix init --token enroll:abc123');
+    expect(within(region).getByText('pip install helixid-sdk-py')).toBeInTheDocument();
     expect(within(region).getByText(/valid until/)).toBeInTheDocument();
   });
 

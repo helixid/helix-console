@@ -21,8 +21,11 @@ export function helixInitCommand(token: string): string {
   return `npx @helixid/cli init --token ${token} --out ./helix-agent --api-url ${apiUrlForCli()}`;
 }
 
+/** The Python package that installs the `helix` command. */
+export const PYTHON_SDK_PACKAGE = 'helixid-sdk-py';
+
 export function pythonInitCommand(token: string): string {
-  return `helix-custody init --token ${token} --out ./helix-agent --api-url ${apiUrlForCli()}`;
+  return `helix init --token ${token} --out ./helix-agent --api-url ${apiUrlForCli()}`;
 }
 
 /**
@@ -90,13 +93,17 @@ export function EnrollPage() {
               <pre aria-label="helix init command">{helixInitCommand(created.enrollmentToken)}</pre>
             </div>
             <div>
-              <strong>Python</strong>
+              <strong>Python</strong>{' '}
+              <span className="field-hint">
+                (install with <code>pip install {PYTHON_SDK_PACKAGE}</code>)
+              </span>
               <pre aria-label="Python helix init command">{pythonInitCommand(created.enrollmentToken)}</pre>
             </div>
             <p className="field-hint">
               Helix publishes the DID document and card; the agent is active as soon as <code>helix init</code> finishes,
-              and then appears under <Link to="/agents">Agents</Link>. Your code signs with <code>EnvSigner</code> reading{' '}
-              <code>signing-key.env</code>.
+              and then appears under <Link to="/agents">Agents</Link>. <code>signing-key.env</code> holds the two variables your code reads,{' '}
+              <code>HELIX_AGENT_DID</code> and <code>HELIX_SIGNING_KEY</code>; keep it secret. Your code signs with{' '}
+              <code>EnvSigner</code>, which reads them.
             </p>
           </div>
           <button type="button" onClick={reset}>
