@@ -167,11 +167,11 @@ describe('AgentsPage', () => {
 
     renderPage();
 
-    // One passport per agent; delegation is marked on the cover.
+    // One passport per agent; a passed-on service visa is marked on the cover.
     const cover = await screen.findByText('billing-agent');
     expect(covers()).toHaveLength(2);
-    expect(within(coverOf('delegated-agent')).getByText('Delegated')).toBeInTheDocument();
-    expect(within(coverOf('billing-agent')).queryByText('Delegated')).not.toBeInTheDocument();
+    expect(within(coverOf('delegated-agent')).getByText('Service visa')).toBeInTheDocument();
+    expect(within(coverOf('billing-agent')).queryByText('Service visa')).not.toBeInTheDocument();
 
     // Open the passport: its wallet is every VC for the agent's DID.
     await userEvent.click(cover);
@@ -249,7 +249,7 @@ describe('AgentsPage', () => {
     expect(tile('Total Agents')).toHaveTextContent('3');
     expect(tile('Active Agents')).toHaveTextContent('2');
     expect(tile('Revoked')).toHaveTextContent('1');
-    // The tile, not the cover's Delegated badge.
+    // The Delegated tile counts agents holding a service visa passed on by another agent.
     expect(tile('Delegated')).toHaveTextContent('1');
   });
 
@@ -361,14 +361,14 @@ describe('AgentsPage', () => {
     renderPage();
 
     const panel = await openPanel('delegated-agent');
-    expect(within(identityOf(panel)).getByText('Delegated from').nextElementSibling).toHaveTextContent(
+    expect(within(identityOf(panel)).getByText('Service visa passed on from').nextElementSibling).toHaveTextContent(
       'vc:helix:billing',
     );
     // History is part of the wallet: no prior credentials means one card.
     expect(within(walletOf(panel)).getAllByRole('listitem')).toHaveLength(1);
 
     const detail = await openCredential(panel, delegated.vcId);
-    expect(within(detail).getByText('Delegated from').nextElementSibling).toHaveTextContent('vc:helix:billing');
+    expect(within(detail).getByText('Passed on from').nextElementSibling).toHaveTextContent('vc:helix:billing');
   });
 
   it('surfaces load errors', async () => {

@@ -255,7 +255,7 @@ export function AgentsPage() {
         <div>
           <h1>Agents</h1>
           <p className="page-subtitle">
-            Browse every agent&apos;s DID, base visas, status and delegation lineage.
+            Browse every agent&apos;s DID, base visas, service visas and status.
           </p>
         </div>
         <button type="button" onClick={() => void loadAgents()}>
@@ -305,7 +305,7 @@ export function AgentsPage() {
             <span className="stat-icon">
               <ActivityIcon />
             </span>
-            <span className="stat-hint">↗ hold delegated authority</span>
+            <span className="stat-hint">↗ hold a service visa from another agent</span>
           </div>
           <div>
             <div className="stat-value">{delegatedCount}</div>

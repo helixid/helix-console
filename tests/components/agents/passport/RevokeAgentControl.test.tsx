@@ -27,7 +27,7 @@ describe('RevokeAgentControl', () => {
     renderControl(onRevoke);
 
     expect(screen.getByRole('button', { name: 'Revoke agent' })).toBeInTheDocument();
-    expect(screen.getByText('Revokes the agent and everything it was given or passed on.')).toBeInTheDocument();
+    expect(screen.getByText('Revokes the agent, its base visas and every service visa it passed on.')).toBeInTheDocument();
     expect(screen.queryByRole('group')).not.toBeInTheDocument();
     expect(onRevoke).not.toHaveBeenCalled();
   });

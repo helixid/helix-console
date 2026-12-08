@@ -118,7 +118,7 @@ describe('PassportDetail', () => {
       // There is no identity credential to describe.
       expect(within(identity).queryByText('VC ID')).not.toBeInTheDocument();
       expect(within(identity).queryByText('Issuer')).not.toBeInTheDocument();
-      expect(within(identity).queryByText('Delegated from')).not.toBeInTheDocument();
+      expect(within(identity).queryByText('Service visa passed on from')).not.toBeInTheDocument();
       expect(identity.querySelector('.passport-mrz')).toHaveAttribute('aria-hidden', 'true');
       expect(identity.querySelector('svg.passport-avatar')).toHaveAttribute('aria-hidden', 'true');
     });
@@ -171,7 +171,7 @@ describe('PassportDetail', () => {
     it("names the credential a delegated agent's authority comes from", () => {
       renderPassport({ agent: { ...billing, delegatedFromVcId: 'vc:helix:parent' } });
 
-      expect(field('Delegated from')).toHaveTextContent('vc:helix:parent');
+      expect(field('Service visa passed on from')).toHaveTextContent('vc:helix:parent');
     });
 
     it('falls back to the DID, cut short, for an agent without a name', () => {

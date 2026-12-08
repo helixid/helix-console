@@ -246,7 +246,7 @@ export function CredentialDetailDrawer({
                 </Field>
               )}
               {credential.parentVcId !== undefined && (
-                <Field label="Delegated from">{credential.parentVcId}</Field>
+                <Field label="Passed on from">{credential.parentVcId}</Field>
               )}
               {credential.renewedByVcId !== undefined && (
                 <Field label="Renewed by">{credential.renewedByVcId}</Field>

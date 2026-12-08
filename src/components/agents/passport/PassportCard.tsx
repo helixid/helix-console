@@ -15,6 +15,7 @@
 // reading order: open, then copy.
 
 import helixMark from '../../../assets/helix-mark.svg';
+import { BASE_VISA, PASSPORT, SERVICE_VISA } from '../credentialLabels';
 import { formatDate, shortenId, splitScopes } from '../wallet/credentialModel';
 import { CopyButton } from '../wallet/walletUi';
 import {
@@ -46,7 +47,9 @@ export function PassportCard({ agent, now, onOpen }: PassportCardProps) {
     <article className={`passport-card passport-card--${status}`} data-theme="dark">
       <header className="passport-card__cover">
         <img className="passport-card__mark" src={helixMark} alt="" />
-        <span className="passport-card__label">Agent passport</span>
+        <span className="passport-card__label" title={PASSPORT.info}>
+          Agent passport
+        </span>
       </header>
 
       <div className="passport-card__identity">
@@ -73,8 +76,8 @@ export function PassportCard({ agent, now, onOpen }: PassportCardProps) {
 
       <PassportStamp status={status} caption={stampCaption(agent)} />
 
-      <div className="passport-card__scopes" role="group" aria-label="Base visas">
-        {visible.length === 0 && <span className="passport-card__none">No active base visas</span>}
+      <div className="passport-card__scopes" role="group" aria-label={BASE_VISA.plural}>
+        {visible.length === 0 && <span className="passport-card__none">No active {BASE_VISA.plural.toLowerCase()}</span>}
         {visible.map((scope) => (
           <span key={scope} className="scope-chip">
             {scope}
@@ -93,7 +96,9 @@ export function PassportCard({ agent, now, onOpen }: PassportCardProps) {
           {!expiresAt ? '—' : <time dateTime={expiresAt}>{formatDate(expiresAt)}</time>}
         </span>
         {agent.delegatedFromVcId !== null && (
-          <span className="passport-card__badge">Delegated</span>
+          <span className="passport-card__badge" title="Holds a service visa passed on by another agent">
+            {SERVICE_VISA.label}
+          </span>
         )}
       </div>
 

@@ -145,7 +145,7 @@ describe('CredentialDetailDrawer', () => {
   it('adds revocation, delegation and renewal rows only when they apply', () => {
     const plain = renderDrawer(activeAgent, detailOf(activeAgent));
     expect(screen.queryByText('Revoked at')).not.toBeInTheDocument();
-    expect(screen.queryByText('Delegated from')).not.toBeInTheDocument();
+    expect(screen.queryByText('Passed on from')).not.toBeInTheDocument();
     expect(screen.queryByText('Renewed by')).not.toBeInTheDocument();
     plain.unmount();
 
@@ -155,7 +155,7 @@ describe('CredentialDetailDrawer', () => {
       detailOf(delegated, {}, { revokedAt: '2026-07-04T00:00:00.000Z', renewedByVcId: 'vc:helix:next' }),
     );
     expect(field('Revoked at')).toHaveTextContent('2026-07-04T00:00:00.000Z');
-    expect(field('Delegated from')).toHaveTextContent('vc:helix:parent');
+    expect(field('Passed on from')).toHaveTextContent('vc:helix:parent');
     expect(field('Renewed by')).toHaveTextContent('vc:helix:next');
   });
 
