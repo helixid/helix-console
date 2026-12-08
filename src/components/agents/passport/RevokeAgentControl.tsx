@@ -43,13 +43,13 @@ export function RevokeAgentControl({ agentName, onRevoke }: RevokeAgentControlPr
           <button type="button" className="revoke-button" onClick={() => setConfirming(true)}>
             Revoke agent
           </button>
-          <span className="field-help">Revokes the agent and everything it was given or passed on.</span>
+          <span className="field-help">Revokes the agent, its base visas and every service visa it passed on.</span>
         </>
       )}
       {confirming && (
         <div className="revoke-agent__confirm" role="group" aria-label="Confirm revoking the agent">
           <p>
-            Revoke {agentName}? Every base visa it holds is revoked, and so is every visa it passed on to
+            Revoke {agentName}? Every base visa it holds is revoked, and so is every service visa it passed on to
             other agents, with every one passed on below them. Helix stops serving its DID document and card,
             and signs nothing more for it. This cannot be undone.
           </p>

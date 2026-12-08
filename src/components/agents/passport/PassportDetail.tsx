@@ -5,8 +5,9 @@
 //    http://www.apache.org/licenses/LICENSE-2.0
 //
 // An agent's passport, opened: the identity page on the left (the agent's
-// DID, its active base visas, Revoke agent) and, on the facing pages, its
-// credentials — the wallet, unchanged. Once the
+// DID, its active base visas, where a service visa it holds was passed on
+// from, Revoke agent) and, on the facing pages, its credentials (base visas
+// and service visas) — the wallet, unchanged. Once the
 // screen is too narrow for a spread, the pages stack, identity first.
 //
 // A modal dialog rendered into <body>, so no ancestor's transform or
@@ -24,6 +25,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import helixMark from '../../../assets/helix-mark.svg';
+import { BASE_VISA, PASSPORT, SERVICE_VISA } from '../credentialLabels';
 import { CredentialWallet } from '../wallet/CredentialWallet';
 import type { WalletState } from '../wallet/credentialModel';
 import { CopyButton } from '../wallet/walletUi';
@@ -176,7 +178,9 @@ export function PassportDetail({
         <div className="passport-detail__binding" data-theme="dark" aria-hidden="true" />
         <header className="passport-detail__bar" data-theme="dark">
           <img className="passport-detail__mark" src={helixMark} alt="" />
-          <span className="passport-detail__label">Agent passport</span>
+          <span className="passport-detail__label" title={PASSPORT.info}>
+            Agent passport
+          </span>
           <button ref={closeButton} type="button" aria-label="Close passport" onClick={onClose}>
             Close
           </button>
@@ -207,9 +211,9 @@ export function PassportDetail({
             </div>
 
             <dl className="passport-identity__fields">
-              <Field label="Base visas" wide>
+              <Field label={BASE_VISA.plural} wide>
                 {scopes.length === 0
-                  ? 'No active base visas'
+                  ? `No active ${BASE_VISA.plural.toLowerCase()}`
                   : scopes.map((scope) => (
                       <span key={scope} className="scope-chip">
                         {scope}
@@ -217,7 +221,7 @@ export function PassportDetail({
                     ))}
               </Field>
               {agent.delegatedFromVcId !== null && (
-                <Field label="Delegated from" wide>
+                <Field label={`${SERVICE_VISA.label} passed on from`} wide>
                   <code>{agent.delegatedFromVcId}</code>
                 </Field>
               )}

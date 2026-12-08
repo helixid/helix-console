@@ -13,6 +13,7 @@
 // than by widening the shared API types.
 
 import type { VCResponse, VCStatus, VCSummary } from '../../../api/types';
+import { BASE_VISA, SERVICE_VISA } from '../credentialLabels';
 
 /** What the status pill shows. `not-yet-valid` is the one value the API never sends. */
 export type DisplayStatus = 'active' | 'expired' | 'revoked' | 'not-yet-valid';
@@ -127,9 +128,9 @@ const BASE_TYPE = 'VerifiableCredential';
 // A capability attestation is shown as a base visa, a grant or delegation link as a service visa.
 const KNOWN_TYPES = new Map<string, { kind: CredentialKind; label: string }>([
   ['HelixAgentCredential', { kind: 'agent', label: 'Agent Authorization' }],
-  ['CapabilityAttestationCredential', { kind: 'agent', label: 'Base visa' }],
-  ['DelegationCredential', { kind: 'grant', label: 'Service visa' }],
-  ['DelegationGrantCredential', { kind: 'grant', label: 'Service visa' }],
+  ['CapabilityAttestationCredential', { kind: 'agent', label: BASE_VISA.label }],
+  ['DelegationCredential', { kind: 'grant', label: SERVICE_VISA.label }],
+  ['DelegationGrantCredential', { kind: 'grant', label: SERVICE_VISA.label }],
   ['HelixUserCredential', { kind: 'user', label: 'User Identity' }],
 ]);
 

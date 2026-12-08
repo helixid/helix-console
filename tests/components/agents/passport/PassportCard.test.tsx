@@ -96,12 +96,12 @@ describe('PassportCard', () => {
     expect(within(undated).getByText('Expires').parentElement).toHaveTextContent('Expires—');
   });
 
-  it('carries a Delegated badge only for an agent holding delegated authority', () => {
+  it('carries a Service visa badge only for an agent holding a service visa passed on by another agent', () => {
     const { card, unmount } = renderCard({ ...active, delegatedFromVcId: 'vc:helix:parent' });
-    expect(within(card).getByText('Delegated')).toBeInTheDocument();
+    expect(within(card).getByText('Service visa')).toBeInTheDocument();
     unmount();
 
-    expect(within(renderCard(active).card).queryByText('Delegated')).not.toBeInTheDocument();
+    expect(within(renderCard(active).card).queryByText('Service visa')).not.toBeInTheDocument();
   });
 
   it('hides the decorative strip and avatar from assistive tech', () => {
